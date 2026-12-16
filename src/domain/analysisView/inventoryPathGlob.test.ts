@@ -27,6 +27,9 @@ describe("inventory path globs", () => {
     ["a/**/x.so", "a/b/c/x.so", true],
     ["a/**", "a", false],
     ["a/**", "a/b/c", true],
+    ["res/raw/**", "res/raw", false],
+    ["res/raw/**", "res/raw2/x.txt", false],
+    ["res/raw/**", "res/raw/sub/x.txt", true],
     ["**", "a/b", true],
     ["**", "a", true],
     ["a/**/**/x.so", "a/x.so", true],
@@ -41,7 +44,6 @@ describe("inventory path globs", () => {
     expect(matches(glob, path)).toBe(expected);
   });
 
-  // Repeated wildcards once backtracked polynomially in the name length.
   it("rejects repeated wildcard non-matches without backtracking", () => {
     const started = performance.now();
     expect(matches("*a*a*a*a*a*a*a*a*b", "a".repeat(20_000))).toBe(false);
