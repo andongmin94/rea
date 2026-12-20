@@ -29,9 +29,17 @@ function initializeGuideSearch() {
 
   const locale = () => document.documentElement.lang || undefined;
   const normalize = (text) =>
-    text.normalize("NFC").replaceAll("’", "'").toLocaleLowerCase(locale());
+    (/^fa(?:-|$)/i.test(locale()) ? persianSearchText(text) : text)
+      .normalize("NFC")
+      .replaceAll(/[\u064b-\u0652]/gu, "")
+      .replaceAll(/[‘’]/g, "'")
+      .replaceAll(/«\s?|\s?»|[“”„「」]/gu, '"')
+      .toLocaleLowerCase(locale());
   let revision = 0;
+  let query = "";
   let request;
+  const labels = new Map();
+  let labelLocale;
   async function loadGuides() {
     const response = await fetch(url);
     if (!response.ok) throw new Error(response.statusText);
@@ -47,15 +55,19 @@ function initializeGuideSearch() {
 
   async function update() {
     clearResults();
-    const query = input.value.trim();
+    query = input.value.trim();
     if (!query) return;
-
     const current = revision;
     try {
       request ??= loadGuides();
       const guides = await request;
       if (current !== revision) return;
-      const matches = guideMatcher(query, normalize);
+      const language = locale();
+      if (language !== labelLocale) {
+        labels.clear();
+        labelLocale = language;
+      }
+      const matches = guideMatcher(query, normalize, labels);
 
       for (const guide of guides) {
         const add = (label, fragment = "") => {
@@ -86,19 +98,22 @@ function initializeGuideSearch() {
         setStatus(() => t("No matching guides"));
       }
     } catch {
+      labels.clear();
       request = undefined;
       if (current === revision) {
         clearResults();
         setStatus(() => t("Guide search unavailable"));
+        query = undefined;
       }
     }
   }
 
   input.addEventListener("input", update);
   search.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
+    if (event.defaultPrevented || event.key !== "Escape") return;
     event.preventDefault();
     if (event.isComposing) return;
+    query = "";
     input.value = "";
     clearResults();
     input.focus();
@@ -111,21 +126,38 @@ function initializeGuideSearch() {
     (cause) => console.error("Guide search translation failed", cause),
   );
   document.defaultView?.addEventListener("pageshow", () => {
-    if (revision === 0 && input.value) update();
+    if (input.value.trim() !== query) void update();
   });
 }
 
 initializeGuideSearch();
 
-function guideMatcher(query, normalize) {
-  const terms = query.split(/\s+/).map((term) => ({
-    localized: normalize(term),
-    ascii: /^[A-Za-z]+$/.test(term) ? term.toLowerCase() : undefined,
-  }));
+function foldGuideCharacters(text) {
+  return text
+    .replaceAll(/[\uFF01-\uFF5E]+/gu, (run) => run.normalize("NFKC"))
+    .replaceAll(/[০-৯]/gu, (digit) => String("০১২৩৪৫৬৭৮৯".indexOf(digit)));
+}
+
+function guideMatcher(query, normalize, labels) {
+  const terms = foldGuideCharacters(query)
+    .split(/\s+/)
+    .map((term) => ({
+      localized: normalize(term),
+      ascii: /^[A-Za-z]+$/.test(term) ? term.toLowerCase() : undefined,
+    }));
+  if (terms.every((term) => !term.localized)) return () => false;
   return (text) => {
-    const localized = normalize(text);
-    const toolAcronyms =
-      text.match(/(?<![\p{L}\p{N}])[A-Z]{2,}(?![\p{L}\p{N}])/gu) ?? [];
+    let label = labels.get(text);
+    if (!label) {
+      const folded = foldGuideCharacters(text);
+      label = {
+        localized: normalize(folded),
+        toolAcronyms:
+          folded.match(/(?<![\p{L}\p{N}])[A-Z]{2,}(?![\p{L}\p{N}])/gu) ?? [],
+      };
+      labels.set(text, label);
+    }
+    const { localized, toolAcronyms } = label;
     return terms.every(
       (term) =>
         localized.includes(term.localized) ||
@@ -139,4 +171,9 @@ function guideMatcher(query, normalize) {
 
 function englishLabel(message, { count } = {}) {
   return message.replace("{count}", () => count);
+}
+
+function persianSearchText(text) {
+  const joined = text.replaceAll("\u200c", "");
+  return joined.replaceAll("ي", "ی").replaceAll("ك", "ک");
 }

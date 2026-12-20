@@ -157,6 +157,22 @@ rea inspect-analysis-view --evidence-bundle metadata-evidence.json \
   --json
 ```
 
+Replace `9785` with a method index from the same observation. An
+out-of-range index can produce a successful query with no matches.
+For example, in a bundle with five methods (indices 0 through 4), the
+query above gives the following results under `normalized_result` when
+only the `indices` filter changes.
+
+| `indices`         | Returned `items[].index` | `coverage.status` | `coverage.total` | `counts.methods` |
+| ----------------- | ------------------------ | ----------------- | ---------------- | ---------------- |
+| `[9785]`          | None                     | `empty`           | 0                | 5                |
+| `[1, 0, 0, 9785]` | `0`, `1`                 | `page`            | 2                | 5                |
+
+Both pages have `coverage.exhausted: true`. This means no further
+matches remain. To check whether every requested method was found,
+compare the distinct requested indices with the returned indices across
+all pages. Use `counts.methods` for the size of the original collection.
+
 `--binary PATH` links method addresses, `--architecture arm64|amd64` selects
 exactly one slice of a universal Mach-O and `--generic-instances` adds generic
 method instances. The report retains the native reader's
@@ -479,7 +495,7 @@ Il2CppType byref flag in different bits, so a rendered name could gain or lose
 | --------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------ |
 | `unsupported-container`                 | unsupported | Not a 64-bit little-endian Mach-O, PE or ELF image (ELF: AArch64 or x86-64 with dynamic section).            |
 | `unsupported-pointer-encoding`          | unsupported | Mach-O chained fixups or Android packed (APS2) ELF relocations; pointers not decoded.                        |
-| `malformed-container`                   | malformed   | The container headers are damaged.                                                                           |
+| `malformed-container`                   | malformed   | The container headers are damaged, or the file ends inside the ELF magic.                                    |
 | `code-gen-modules-not-found`            | conflict    | An image has no module record; often a binary from a different build.                                        |
 | `ambiguous-code-gen-module`             | conflict    | More than one module record matches an image.                                                                |
 | `code-registration-not-found`           | conflict    | No unique module table or executable-byte array candidate was resolved.                                      |
