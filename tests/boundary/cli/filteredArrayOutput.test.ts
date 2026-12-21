@@ -105,6 +105,17 @@ it.each([
   expect(document?.toJSON()).toBe(text);
 });
 
+it.each([" \n", "  \n \n", " \t\n", " \n\t\n"])(
+  "preserves spaces on otherwise blank YAML lines in nested values %j",
+  async (text) => {
+    const value = { rows: [{ text }], lines: [text, "\n", "  first\nnext\n"] };
+    const result = await runFilteredCli(value, "yaml");
+    const documents = parseAllDocuments(result);
+    expect(documents.flatMap((doc) => doc.errors)).toEqual([]);
+    expect(documents.map((doc) => doc.toJSON())).toEqual([value]);
+  },
+);
+
 it("preserves a leading byte order mark in the first YAML key", async () => {
   const value = { "\ufeffname": "file", name: "other" };
   const result = await runFilteredCli(value, "yaml");
@@ -298,6 +309,33 @@ it.each(["csv", "tsv"] as const)(
       "false",
       "",
     ]);
+  },
+);
+
+it.each(["csv", "tsv"] as const)(
+  "preserves the continuation and final page of a %s guidance export",
+  async (format) => {
+    for (const page of [
+      { offset: 0, has_more: true, next_cursor: "next-page" },
+      { offset: 1, has_more: false },
+    ]) {
+      const pagination = { limit: 1, total_matches: 2, ...page };
+      const output = await runFilteredCli(
+        {
+          matches: [{ heading: "Overview", next_cursor: "row" }],
+          ...pagination,
+        },
+        format,
+        "matches",
+        ["heading"],
+      );
+      const [metadataLine, ...rows] = output.trimEnd().split(/\r?\n/u);
+      expect(
+        JSON.parse(metadataLine!.slice("# rea-delimited-v1 ".length))
+          .pagination,
+      ).toEqual(pagination);
+      expect(rows).toEqual(["heading", "Overview"]);
+    }
   },
 );
 
