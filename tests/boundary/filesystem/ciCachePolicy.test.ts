@@ -849,6 +849,7 @@ it("deletes superseded caches only from the trusted follow-up workflow", async (
         z.object({
           if: z.string(),
           "runs-on": z.literal("ubuntu-latest"),
+          permissions: z.record(z.string(), z.string()).optional(),
           steps: z.array(z.record(z.string(), z.unknown())),
         }),
       ),
@@ -858,11 +859,12 @@ it("deletes superseded caches only from the trusted follow-up workflow", async (
     );
   expect(workflow.on.workflow_call).toBeUndefined();
   expect(workflow.on.pull_request).toBeUndefined();
-  expect(workflow.permissions).toEqual({
+  expect(workflow.permissions).toEqual({ contents: "read" });
+  const job = workflow.jobs.retain;
+  expect(job?.permissions).toEqual({
     contents: "read",
     actions: "write",
   });
-  const job = workflow.jobs.retain;
   assertRetentionPolicy(z.string().parse(job?.if));
   const steps = job?.steps ?? [];
   expect(steps.some((step) => step.run === "npm ci")).toBe(false);
@@ -1124,6 +1126,24 @@ it("publishes each hosted npm download cache from one writer", async () => {
     contents: "read",
     actions: "read",
   });
+});
+
+it("limits the larger npm ci worker pool to native macOS package installs", () => {
+  const ci = workflows.find(({ file }) => file === "ci.yml");
+  const job = ci?.workflow.jobs?.["package-e2e"];
+  expect(job?.env?.UV_THREADPOOL_SIZE).toBe("2");
+  const install = job?.steps?.find((step) => step.run === "npm ci");
+  const { UV_THREADPOOL_SIZE: workers } = z
+    .object({ UV_THREADPOOL_SIZE: z.string() })
+    .parse(install?.env);
+  const pool = (os: string) =>
+    evaluatePolicy(workers, { runner: { os }, env: job?.env });
+  expect(pool("macOS")).toBe("4");
+  expect(pool("Linux")).toBe("2");
+  const verify = job?.steps?.find(
+    (step) => step.run === "npm run verify:package",
+  );
+  expect(verify).not.toHaveProperty("env.UV_THREADPOOL_SIZE");
 });
 
 it("passes the npm cache owner's selected path to package installation", async () => {
